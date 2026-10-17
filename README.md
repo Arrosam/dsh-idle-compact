@@ -22,6 +22,8 @@ If you walk away from a long session, this plugin produces the compaction summar
 
 The prepared summary is only valid for the conversation it summarized. If you send another message (or the history changes in any other way), it is discarded and the button disappears; the next idle period that qualifies prepares a fresh one. If the conversation somehow differs at the moment you click, `/compact` makes its own model call instead of using a stale summary.
 
+When the plugin starts or is reloaded (a DSH restart, a plugin update), sessions that are already waiting are timed from the end of their last turn. A session idle for less than the idle delay is timed for only the remaining seconds. A session idle for longer is skipped entirely, because the provider's cache has most likely expired and preparing would cost full price. It qualifies again after its next turn.
+
 Subagent sessions are skipped, because they never wait for a user reply. If the agent is busy when the timer fires, nothing is prepared and this is logged.
 
 ## Settings
@@ -46,7 +48,7 @@ You can also set them in your profile's `cordis.patch.yml`:
 
 ## Install
 
-Requires DSH 0.2.0 or later with the Web UI. Its Plugins page hosts the settings form, and the area above the message input hosts the Apply bar.
+Requires the DSH Web UI. Tested on DSH 0.2.1-alpha.3 and 0.2.1-rc.2; earlier versions are untested. The plugin uses DSH's authenticated `/api` routes, its settings-form components, and the area above the message input (`conversation.input.dock`).
 
 ```sh
 dsh plugin add github:Arrosam/dsh-idle-compact
@@ -60,14 +62,46 @@ Each prepared compaction makes one summarization call to your model. It's cheap 
 
 Prepared summaries are kept in memory only. Restarting DSH discards them.
 
+## Page endpoints
+
+The browser half talks to the Host over two routes on DSH's own `/api` channel. DSH checks the browser's login and origin before either route runs, so other programs and other websites can't use them.
+
+- `GET /api/idle-compact/events?sessionId=<id>`: a server-sent event stream. The first message is the session's current state, and another follows each change. Each message is `{ "prepared": false }`, or `{ "prepared": true, "items": <history items>, "tokens": <approx. tokens>, "applying": <boolean> }`.
+- `POST /api/idle-compact/apply` with JSON `{ "sessionId": "<id>" }` applies the prepared compaction. Responses:
+
+| Status | Body | When |
+|---|---|---|
+| 200 | `{ "ok": <boolean>, "result": <command result> }` | `/compact` ran; `ok` is whether it succeeded. Its outcome also shows in the chat. |
+| 200 | `{ "ok": false, "code": "command-unavailable" }` | The `/compact` command isn't available. |
+| 400 | `{ "ok": false, "code": "bad-body" }` | The body isn't a JSON object with a non-empty string `sessionId`. |
+| 404 | `{ "ok": false, "code": "no-session" }` | No live session has that id. |
+| 409 | `{ "ok": false, "code": "not-prepared" }` | Nothing is prepared, or it went stale. |
+| 409 | `{ "ok": false, "code": "applying" }` | An apply is already running for that session. |
+| 500 | `{ "ok": false, "code": "failed", "message": "…" }` | Applying failed unexpectedly. |
+
+## Tests
+
+```sh
+npm test
+```
+
+The tests load the plugin into a real DSH runtime from your local DSH install and fake only the model provider and the browser connection. Set `DSH_RUNTIME_DIRS` (colon-separated `node_modules/@deepseek-ai` directories) to choose which runtimes to test against.
+
 ## Files
 
 | File | Role |
 |---|---|
-| `index.js` | Host half: idle timers, the preparation, and the state/apply endpoint under `/dsh-idle-compact/api`. |
+| `index.js` | Host half: settings schema, public exports, and wiring of the parts below. |
+| `src/idle-scheduler.js` | One idle timer per agent; aborts its work when the agent resumes. |
+| `src/prepare.js` | Eligibility checks, and producing the summary on a detached copy of the session. |
+| `src/replay.js` | Records the summarization request while preparing; replays it once on apply. |
+| `src/prepared-store.js` | What is prepared for each session, and notifying the page when it changes. |
+| `src/http.js` | The page's endpoints on DSH's authenticated `/api` channel. |
+| `src/constants.js`, `src/util.js` | Shared names, values, and small helpers. |
 | `client.js` | Browser half: the settings form on the Plugins page and the Apply bar above the message input. |
 | `cordis.patch.yml` | Bundle patch that inserts the `idle-compact` row. |
 | `locale/*.json`, `icon.svg` | Display metadata for the plugin manager. |
+| `test/` | Tests that run the plugin inside a real DSH runtime. |
 
 ## License
 

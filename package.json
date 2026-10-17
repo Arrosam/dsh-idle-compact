@@ -1,6 +1,6 @@
 {
   "name": "dsh-idle-compact",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "Prepare a compaction of a long session while the user is idle, before the provider KV cache expires, and apply it with one click and no new model call.",
   "license": "MIT",
   "author": "Samuel Lin",
@@ -23,6 +23,9 @@
     "access": "public"
   },
   "type": "module",
+  "scripts": {
+    "test": "node test/run.mjs"
+  },
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -32,6 +35,7 @@
   },
   "files": [
     "index.js",
+    "src/",
     "client.js",
     "cordis.patch.yml",
     "locale/*.json",
