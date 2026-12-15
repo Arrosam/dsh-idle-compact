@@ -3,7 +3,8 @@
  * PREPARE a compaction while the user is idle, APPLY it on request.
  *
  * REAL, loaded from the runtime under test (DSH_RUNTIME_DIR): Cordis
- * `Context`, `cordis-plugin-timer`, dsh-session `SessionStore` (`sessions`),
+ * `Context`, `cordis-plugin-timer`, dsh-session-store `SessionStore` (`sessions`),
+ * dsh-session-data-persisted `PersistedSessionDataService` (`sessionData`, no persistence backend),
  * dsh-session-projection (`sessionProjections`), dsh-token-meter
  * (`tokenMeter`), dsh-compaction-basic `BasicCompactionEngine`
  * (`compaction`, config `{ auto: false }`), dsh-commands (`commands`),
@@ -102,7 +103,6 @@ export const BACKGROUND = Object.freeze({
 })
 
 export const MODEL = Object.freeze({ provider: 'fake-provider', model: 'fake-model' })
-export const OTHER_MODEL = Object.freeze({ provider: 'fake-provider', model: 'fake-model-2' })
 /** ~6 turns of a few thousand characters each (the 6th is written by finishTurn). */
 export const HISTORY = Object.freeze({ turns: 6, userChars: 2400, assistantChars: 3600 })
 const SYSTEM_PROMPT = 'You are a careful coding assistant working in a TypeScript repository.'
@@ -118,6 +118,8 @@ export const MOCK_EPOCH_MS = 1_700_000_000_000
 const MOCKED_TIMER_APIS = Object.freeze(['setTimeout', 'setInterval', 'Date'])
 /** setImmediate turns per settle; setImmediate is never mocked. */
 const FLUSH_ROUNDS = 8
+/** `mode` of `sessions.prepare` for a new session. */
+const SESSION_MODE = Object.freeze({ create: 'create' })
 /** Largest mocked-clock step; smaller than any idle time under test. */
 const ADVANCE_CHUNK_MS = seconds(30)
 /** Bound on settle rounds while waiting for an expected condition (mock clock). */
@@ -160,13 +162,14 @@ function requireEnv(name) {
 export const RUNTIME_DIR = requireEnv(ENV_KEYS.runtimeDir)
 
 const importRuntime = (relative) => import(pathToFileURL(path.join(RUNTIME_DIR, relative)).href)
-const [cordis, timer, dshAgent, dshScope, dshSession, dshProjection, dshTokenMeter, dshCompactionBasic, dshCommands, dshCommandCompact, dshLlm] =
+const [cordis, timer, dshAgent, dshScope, dshSessionStore, dshSessionData, dshProjection, dshTokenMeter, dshCompactionBasic, dshCommands, dshCommandCompact, dshLlm] =
   await Promise.all([
     importRuntime('cordis/lib/index.js'),
     importRuntime('cordis-plugin-timer/lib/index.js'),
     importRuntime('dsh-agent/lib/index.js'),
     importRuntime('dsh-scope/lib/index.js'),
-    importRuntime('dsh-session/lib/index.js'),
+    importRuntime('dsh-session-store/lib/index.js'),
+    importRuntime('dsh-session-data-persisted/lib/index.js'),
     importRuntime('dsh-session-projection/lib/index.js'),
     importRuntime('dsh-token-meter/lib/index.js'),
     importRuntime('dsh-compaction-basic/lib/index.js'),
@@ -178,7 +181,8 @@ const { Context } = cordis
 const TimerService = timer.default
 const { AgentRegistry, agentEvents, agentCarrier } = dshAgent
 const { createScope } = dshScope
-const SessionStore = dshSession.default
+const SessionStore = dshSessionStore.default
+const SessionDataService = dshSessionData.default
 const SessionProjectionRegistry = dshProjection.default
 const TokenMeter = dshTokenMeter.default
 const BasicCompactionEngine = dshCompactionBasic.default
@@ -624,6 +628,7 @@ export class Fixture {
   /** DSH services the plugin does not inject but the real /compact path needs. */
   async loadSupport() {
     const root = this.root
+    await root.plugin(SessionDataService)
     await root.plugin(SessionProjectionRegistry)
     await root.plugin(TokenMeter)
     await this.loadAgentsService()
@@ -776,7 +781,7 @@ export class Fixture {
    */
   async createAgent({ origin, historyTurns = HISTORY.turns - 1, historyReasons = {}, lastTurnTokens, lastTurnEnd = true, ageMs = 0 } = {}) {
     const id = `session-${++this.agentCounter}`
-    const session = this.root.sessions.create(id, origin === undefined ? undefined : { meta: { origin } })
+    const session = await this.createSession(id, origin)
     const agent = new TestAgent(this.root, session)
     for (let index = 0; index < historyTurns; index++) {
       const last = index === historyTurns - 1
@@ -788,6 +793,15 @@ export class Fixture {
     this.agents.push(agent)
     await this.settle()
     return agent
+  }
+
+  /** A live session as DSH's agent loop makes one: data, prepare, enter, announce. */
+  async createSession(id, origin) {
+    const data = await this.root.sessionData.create(id, origin === undefined ? undefined : { origin })
+    const session = this.root.sessions.prepare(data, { mode: SESSION_MODE.create })
+    this.root.sessions.enter(session)
+    this.root.sessions.announce(session)
+    return session
   }
 
   /**

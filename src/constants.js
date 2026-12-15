@@ -30,6 +30,12 @@ export const SESSION_EVENT = Object.freeze({
   compactionEnd: 'compaction/end',
 })
 
+/**
+ * `mode` of DSH's `Session.fromData`. `create` replays the data as a new session's log: a
+ * forked log whose inherited cut is already marked gains no marker, unlike `restore`.
+ */
+export const SESSION_MODE = Object.freeze({ create: 'create' })
+
 /** Services resolved per agent, because agent presets may mount them in an isolated group. */
 export const SERVICE = Object.freeze({
   /** Live agent registry; read once at start-up, so it is not a required inject. */

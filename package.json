@@ -19,6 +19,9 @@
     "compaction",
     "kv-cache"
   ],
+  "engines": {
+    "dsh": "^0.3.0-rc.2"
+  },
   "publishConfig": {
     "access": "public"
   },

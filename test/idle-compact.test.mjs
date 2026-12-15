@@ -28,7 +28,6 @@ import {
   NO_STORE,
   NOT_PREPARED_CODE,
   ONE_MS,
-  OTHER_MODEL,
   PURPOSE,
   REQUEST_BODY_MODE,
   REQUIRED_INJECT,
@@ -64,6 +63,8 @@ const UNKNOWN_SESSION_ID = 'session-does-not-exist'
 const EXTRA_DRAIN_ROUNDS = 40
 const SUMMARY_EVENT = 'compaction/summary'
 const TURN_END_EVENT = 'turn/end'
+/** A tool schema the request header gains while the session is idle. */
+const LATE_TOOL = Object.freeze({ name: 'late_tool', description: 'A tool enabled after the compaction was prepared.', parameters: Object.freeze({ type: 'object', properties: Object.freeze({}) }) })
 const yn = (value) => (value ? 'Y' : 'N')
 
 // ---------------------------------------------------------------------------
@@ -1695,23 +1696,26 @@ describe('STALENESS — prepared state is dropped', () => {
     assertNotPreparedResponse(fx, agent, await fx.apply(agent.id), agent.session.seq, 'apply after a user /compact')
   })
 
-  test('[EP][optional] request differs at apply time (route changed while idle): a real call is made, or not-prepared — the stale summary is never applied', async (t) => {
+  // DSH 0.3.0 summarizes on the route that last answered, so a header naming another model
+  // no longer changes the request; the header's tool schemas still do, without touching the
+  // model-visible history.
+  test('[EP][optional] request differs at apply time (tools changed while idle): a real call is made, or not-prepared — the stale summary is never applied', async (t) => {
     const fx = await Fixture.create(t, { config: USER_CONFIG })
     const { agent } = await preparedAgent(fx)
-    agent.session.append('request/header', { header: { config: { ...OTHER_MODEL } }, reason: 'change' })
+    agent.session.append('request/header', { header: { config: { ...MODEL }, tools: [LATE_TOOL] }, reason: 'change' })
     await fx.settle()
     const liveSeq = agent.session.seq
     const response = await fx.apply(agent.id)
-    t.diagnostic(`apply after a route change answered ${response.status} ${response.text}`)
+    t.diagnostic(`apply after a tools change answered ${response.status} ${response.text}`)
     if (response.status === HTTP.conflict) {
-      assertNotPreparedResponse(fx, agent, response, liveSeq, 'apply after a route change')
+      assertNotPreparedResponse(fx, agent, response, liveSeq, 'apply after a tools change')
       return
     }
     assert.equal(response.status, HTTP.ok, `unexpected ${response.status} ${response.text}\n${fx.diagnostics()}`)
     assert.equal(response.json?.result?.kind, 'success', response.text)
     const fallback = fx.llm.calls.slice(1)
     assert.equal(fallback.length, 1, `expected exactly one fallback adapter call, got ${fallback.length}\n${fx.diagnostics()}`)
-    assert.equal(fallback[0].model, OTHER_MODEL.model, 'fallback call did not use the changed route')
+    assert.deepEqual(fallback[0].options.tools, [LATE_TOOL], 'fallback call did not use the changed tools')
     const [summary] = eventsSince(agent, liveSeq).filter((event) => event.type === SUMMARY_EVENT)
     assert.equal(summary.data.summary.map((block) => block.text).join(''), fallback[0].text, 'the stale prepared summary was applied')
   })

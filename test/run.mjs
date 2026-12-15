@@ -18,7 +18,7 @@ import path from 'node:path'
 const HERE = import.meta.dirname
 const REPO = path.resolve(HERE, '..')
 const VERSIONS_DIR = '/Users/samuel/Library/Application Support/DSH/data/versions'
-const DEFAULT_VERSIONS = ['0.2.1-alpha.3', '0.2.1-rc.2']
+const DEFAULT_VERSIONS = ['0.3.0-rc.2']
 const SCOPE_SUFFIX = path.join('node_modules', '@deepseek-ai')
 const HOST_TEST = path.join(HERE, 'idle-compact.test.mjs')
 const CLIENT_TEST = path.join(HERE, 'client.test.mjs')

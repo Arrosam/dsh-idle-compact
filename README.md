@@ -48,7 +48,7 @@ You can also set them in your profile's `cordis.patch.yml`:
 
 ## Install
 
-Requires the DSH Web UI. Tested on DSH 0.2.1-alpha.3 and 0.2.1-rc.2; earlier versions are untested. The plugin uses DSH's authenticated `/api` routes, its settings-form components, and the area above the message input (`conversation.input.dock`).
+Requires DSH 0.3 (`engines.dsh` is `^0.3.0-rc.2`) and its Web UI. Tested on DSH 0.3.0-rc.2. DSH 0.2 is not supported: the plugin builds its private copy of a session through `Session.fromData`, which replaced 0.2's `Session.create`. The plugin uses DSH's authenticated `/api` routes, its settings-form components, and the area above the message input (`conversation.input.dock`).
 
 ```sh
 dsh plugin add github:Arrosam/dsh-idle-compact

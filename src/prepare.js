@@ -2,7 +2,7 @@
  * Decide whether an idle session qualifies, and produce its compaction summary without
  * touching the live session.
  */
-import { AGENT, BACKGROUND_ACTIVITY_KINDS, COMPACTION, SERVICE, SESSION_ACTIVITY_EVENT, SESSION_EVENT } from './constants.js'
+import { AGENT, BACKGROUND_ACTIVITY_KINDS, COMPACTION, SERVICE, SESSION_ACTIVITY_EVENT, SESSION_EVENT, SESSION_MODE } from './constants.js'
 import { surfaceSignature } from './prepared-store.js'
 
 /**
@@ -73,13 +73,20 @@ export async function checkEligible(ctx, agent, thresholdTokens, isPrepared) {
 }
 
 /**
- * A detached replay of the session's log. DSH's `Session` class is reached through the
- * live instance rather than imported, so the copy is built by exactly the runtime that
- * built the session (a profile plugin may otherwise resolve a different dsh-session).
- * Appends to a detached session notify no observer and reach no persistence.
+ * A detached replay of the session's log. DSH's `Session` and session-data classes are
+ * reached through the live instances rather than imported, so the copy is built by exactly
+ * the runtime that built the session (a profile plugin may otherwise resolve a different
+ * dsh-session-store). The data is the live data's class over a `checkSessionLog`-shaped
+ * log of the live, already validated header, inherited cut, and a fresh events array the
+ * data owns; constructed without a write handle it keeps every event in memory, and its
+ * state reads go to the live data's `sessionData` service. The copy enters no store, so
+ * appends to it notify no observer and reach no persistence.
  */
 function detachedCopy(ctx, session) {
-  return session.constructor.create(session.id, session.snapshotEvents(), session.header, session.inheritedEventCount, ctx.sessions.messageProjections)
+  const live = session.data
+  const log = { header: session.header, inheritedEventCount: session.inheritedEventCount, events: [...session.snapshotEvents()] }
+  const data = new live.constructor(log, live.service)
+  return session.constructor.fromData(data, { mode: SESSION_MODE.create, projections: ctx.sessions.messageProjections })
 }
 
 /** The successful compaction a run appended to `session` at or after `fromSeq`, if any. */
